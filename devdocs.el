@@ -5,7 +5,7 @@
 ;; Author: Augusto Stoffel <arstoffel@gmail.com>
 ;; Keywords: help
 ;; URL: https://github.com/astoff/devdocs.el
-;; Package-Requires: ((emacs "27.1") (compat "29.1") (mathjax "0.1"))
+;; Package-Requires: ((emacs "27.1") (compat "30.1"))
 ;; Version: 0.6.1
 
 ;; This program is free software; you can redistribute it and/or modify
@@ -34,7 +34,7 @@
 
 ;;; Code:
 
-(require 'mathjax)
+(require 'mathjax nil t)                ;optional dependency
 (require 'seq)
 (require 'shr)
 (require 'url-expand)
@@ -124,13 +124,14 @@ experimental and may change in the future.")
                         'devdocs--rendering-functions
                         "0.7")
 
-(defcustom devdocs-use-mathjax (mathjax-available-p)
+(defcustom devdocs-use-mathjax (and (fboundp 'mathjax-available-p)
+                                    (mathjax-available-p))
   "Whether to render mathematical formulas using MathJax.
 Set this to `block' to render only displayed formulas.  Any other
 non-nil value means to render displayed as well as inline formulas.
 
-This feature requires the Node program.  Make sure to run the command
-`devdocs-setup-mathjax' to install the necessary libraries."
+This feature requires the `mathjax' ELPA package as well as the Node
+program."
   :type '(choice (const :tag "Show math as plain text" nil)
                  (const :tag "Render only displayed formulas" block)
                  (const :tag "Render all formulas" t)))
@@ -342,6 +343,7 @@ already installed, reinstall it."
    buffer-undo-list t
    header-line-format devdocs-header-line
    revert-buffer-function #'devdocs--revert-buffer
+   bookmark-make-record-function #'devdocs--make-bookmark
    truncate-lines t))
 
 (defun devdocs--revert-buffer (&rest _args)
@@ -493,6 +495,28 @@ Interactively, read a page name with completion."
      :active (car devdocs--forward-stack)
      :help "Return from a previously displayed documentation entry"]))
 
+;;;###autoload
+(defun devdocs--bookmark-handler (bm)
+  "Display DevDocs location of bookmark BM."
+  (declare-function bookmark-prop-get "bookmark")
+  (pop-to-buffer
+   (devdocs-goto-page
+    (bookmark-prop-get bm 'devdocs-doc)
+    (bookmark-prop-get bm 'devdocs-path))))
+
+(defun devdocs--make-bookmark ()
+  "This implements the `bookmark-make-record-function' type for a devdocs page."
+  (let-alist (or (car devdocs--stack)
+                 (user-error "Not in a DevDocs buffer"))
+    `((defaults ,(concat .doc.slug "/" .path))
+      (devdocs-doc . ,.doc)
+      (devdocs-path . ,.path)
+      (filename . ,(format-mode-line devdocs-header-line
+                                     nil nil
+                                     (current-buffer)))
+      (buf . "*devdocs*")
+      (handler . devdocs--bookmark-handler))))
+
 ;;; HTML rendering
 
 (defun devdocs--path-file (path)
@@ -527,13 +551,9 @@ fragment part of ENTRY.path."
       (let* ((inhibit-read-only t)
              (shr-external-rendering-functions
               (append
-               (alist-get .doc.slug
-                          devdocs--rendering-functions
-                          nil nil #'string=)
-               (alist-get .doc.type
-                          devdocs--rendering-functions
-                          nil nil #'string=)
-               (alist-get t devdocs--rendering-functions)
+               (cdr (assoc .doc.slug devdocs--rendering-functions #'string=))
+               (cdr (assoc .doc.type devdocs--rendering-functions #'string=))
+               (cdr (assq t devdocs--rendering-functions))
                shr-external-rendering-functions))
              (file (expand-file-name (format "%s/%s.html"
                                              .doc.slug
@@ -603,6 +623,8 @@ fragment part of ENTRY.path."
     (when (pcase devdocs-use-mathjax
             ('block (string= (dom-attr dom 'display) 'block))
             (_ devdocs-use-mathjax))
+      (declare-function mathjax-display "ext:mathjax")
+      (declare-function mathjax-refill-hack "ext:mathjax")
       (mathjax-display start (point) dom
                        :after (unless (and (boundp 'shr-fill-text) ;Emacs≥30
                                            (not shr-fill-text))
@@ -709,6 +731,31 @@ If INITIAL-INPUT is not nil, insert it into the minibuffer."
                                    (provided-mode-derived-p
                                     (buffer-local-value 'major-mode buffer)
                                     'devdocs-mode))))
+
+;;; Formatting workarounds
+
+(defun devdocs--add-default-rendering-function (doc tag function)
+  "Add a rendering FUNCTION for TAG in DOC, if not already defined."
+  (unless (assq tag (alist-get doc devdocs--rendering-functions))
+    (push (cons tag function)
+          (alist-get doc devdocs--rendering-functions))))
+
+(devdocs--add-default-rendering-function
+ 'clojure 'span
+ (lambda (dom)
+   (if (equal "var-type" (alist-get 'id (nth 1 dom)))
+       (progn (shr-insert " [")
+              (shr-tag-span dom)
+              (shr-insert "]"))
+     (shr-tag-span dom))))
+
+(devdocs--add-default-rendering-function
+ 'sphinx 'span
+ (lambda (dom)
+   (when-let* ((class (alist-get 'class (nth 1 dom)))
+               (_ (string-match-p "\\bclassifier\\b" class)))
+     (shr-insert ": "))
+   (shr-tag-span dom)))
 
 ;;; Compatibility with the old devdocs package
 

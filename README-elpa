@@ -76,9 +76,12 @@ package-install RET devdocs'.
   Run `M-x customize-group RET devdocs RET' to see a listing of
   customization options.
 
-  Before enabling rendering of mathematical formulas, make sure that you
-  have [Node.js] installed and run `M-x devdocs-mathjax-setup'.
+  You can enable rendering of mathematical formulas by installing the
+  [mathjax] package.  Note that this additionally requires having
+  [Node.js] installed on your machine.
 
+
+[mathjax] <https://elpa.gnu.org/packages/mathjax.html>
 
 [Node.js] <https://nodejs.org/>
 

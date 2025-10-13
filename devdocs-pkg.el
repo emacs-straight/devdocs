@@ -1,2 +1,2 @@
 ;; Generated package description from devdocs.el  -*- no-byte-compile: t -*-
-(define-package "devdocs" "0.6.1.0.20250608.141406" "Emacs viewer for DevDocs" '((emacs "27.1") (compat "29.1") (mathjax "0.1")) :commit "4023409017d37dc2d6c230fe010fadb917b4395b" :authors '(("Augusto Stoffel" . "arstoffel@gmail.com")) :maintainer '("Augusto Stoffel" . "arstoffel@gmail.com") :keywords '("help") :url "https://github.com/astoff/devdocs.el")
+(define-package "devdocs" "0.6.1.0.20251012.193924" "Emacs viewer for DevDocs" '((emacs "27.1") (compat "30.1")) :commit "330b46505363e7e735e10b4ecbb8c722c0bc7c46" :authors '(("Augusto Stoffel" . "arstoffel@gmail.com")) :maintainer '("Augusto Stoffel" . "arstoffel@gmail.com") :keywords '("help") :url "https://github.com/astoff/devdocs.el")
