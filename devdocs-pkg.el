@@ -1,2 +1,2 @@
-;; Generated package description from devdocs.el  -*- no-byte-compile: t -*-
-(define-package "devdocs" "0.7.0.20251022.125547" "Emacs viewer for DevDocs" '((emacs "27.1") (compat "30.1")) :commit "25c746024ddf73570195bf42b841f761a2fee10c" :authors '(("Augusto Stoffel" . "arstoffel@gmail.com")) :maintainer '("Augusto Stoffel" . "arstoffel@gmail.com") :keywords '("help") :url "https://github.com/astoff/devdocs.el")
+;; Generated package description from devdocs.el  -*- mode: lisp-data; no-byte-compile: t; lexical-binding:t -*-
+(define-package "devdocs" "0.7.0.20261110.2" "Emacs viewer for DevDocs" '((emacs "28.1") (compat "30.1")) :commit "4b4fa0c97f7bddb1348319bf0fe152211465b189" :authors '(("Augusto Stoffel" . "arstoffel@gmail.com")) :maintainer '("Augusto Stoffel" . "arstoffel@gmail.com") :keywords '("help") :url "https://github.com/astoff/devdocs.el")
