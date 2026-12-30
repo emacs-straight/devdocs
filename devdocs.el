@@ -43,7 +43,8 @@
   (require 'subr-x))
 
 (unless (libxml-available-p)
-  (display-warning 'devdocs "This package requires Emacs to be compiled with libxml2"))
+  (lwarn 'devdocs :error
+         "This package requires Emacs to be compiled with libxml2"))
 
 (defgroup devdocs nil
   "Emacs viewer for DevDocs."
@@ -87,8 +88,7 @@ name and a count."
                  string))
 
 (defcustom devdocs-fontify-code-blocks t
-  "Whether to fontify code snippets inside pre tags.
-Fontification is done using the `org-src' library, which see."
+  "Whether to fontify code snippets inside pre tags."
   :type 'boolean)
 
 (defcustom devdocs-window-select nil
@@ -151,7 +151,9 @@ its return value; take the necessary precautions."
   `(if-let* ((fun (lambda () ,@body))
              (data (gethash fun devdocs--cache)))
        (prog1 (cdr data)
-         (timer-set-time (car data) (time-add nil devdocs-cache-timeout)))
+         (cancel-timer (car data))
+         (timer-set-time (car data) (time-add nil devdocs-cache-timeout))
+         (timer-activate (car data)))
      (let ((val (funcall fun))
            (timer (run-at-time devdocs-cache-timeout nil
                                #'remhash fun devdocs--cache)))
@@ -343,7 +345,7 @@ already installed, reinstall it."
 
 (defun devdocs-goto-target ()
   "Go to the original position in a DevDocs buffer."
-  (interactive)
+  (interactive nil devdocs-mode)
   (goto-char (point-min))
   (when-let* ((frag (let-alist (car devdocs--stack)
                       (or .fragment (devdocs--path-fragment .path))))
@@ -354,7 +356,7 @@ already installed, reinstall it."
 
 (defun devdocs-go-back ()
   "Go to the previously displayed entry in this DevDocs buffer."
-  (interactive)
+  (interactive nil devdocs-mode)
   (unless (cadr devdocs--stack)
     (user-error "No previous entry"))
   (push (pop devdocs--stack) devdocs--forward-stack)
@@ -362,7 +364,7 @@ already installed, reinstall it."
 
 (defun devdocs-go-forward ()
   "Go to the next entry in this DevDocs buffer."
-  (interactive)
+  (interactive nil devdocs-mode)
   (unless (car devdocs--forward-stack)
     (user-error "No next entry"))
   (devdocs--render (pop devdocs--forward-stack)))
@@ -372,7 +374,7 @@ already installed, reinstall it."
 
 Note that this refers to the index order, which may not coincide
 with the order of appearance in the text."
-  (interactive "p")
+  (interactive "p" devdocs-mode)
   (let-alist (car devdocs--stack)
     (let* ((entries (devdocs--index .doc 'entries))
            (pred (lambda (entry _) (string= (alist-get 'path entry) .path)))
@@ -384,16 +386,20 @@ with the order of appearance in the text."
 
 (defun devdocs-previous-entry (count)
   "Go backward COUNT entries in this document."
-  (interactive "p")
+  (interactive "p" devdocs-mode)
   (devdocs-next-entry (- count)))
 
 (defun devdocs-goto-page (doc page)
-  "Go to a given PAGE (a number or path) of DOC.
-Interactively, read a page name with completion."
+  "Go to a given page of a document.
+Interactively, read a page name with completion.  From Lisp, PAGE is a
+number or path and DOC is a document metadata or slug."
   (interactive (let-alist (car devdocs--stack)
                  (list .doc (completing-read "Go to page: "
                                              (append (devdocs--index .doc 'pages) nil)
-                                             nil t nil 'devdocs-history))))
+                                             nil t nil 'devdocs-history)))
+               devdocs-mode)
+  (when (stringp doc)
+    (setq doc (devdocs--doc-metadata doc)))
   (let* ((path (cond ((stringp page) page)
                      ((numberp page) (elt (devdocs--index doc 'pages) page))))
          (entry (or (seq-find (lambda (entry) (string= (alist-get 'path entry) path))
@@ -403,17 +409,17 @@ Interactively, read a page name with completion."
 
 (defun devdocs-first-page (doc)
   "Go to first page of DOC."
-  (interactive (list (alist-get 'doc (car devdocs--stack))))
+  (interactive (list (alist-get 'doc (car devdocs--stack))) devdocs-mode)
   (devdocs-goto-page doc 0))
 
 (defun devdocs-last-page (doc)
   "Go to last page of DOC."
-  (interactive (list (alist-get 'doc (car devdocs--stack))))
+  (interactive (list (alist-get 'doc (car devdocs--stack))) devdocs-mode)
   (devdocs-goto-page doc (1- (length (devdocs--index doc 'pages)))))
 
 (defun devdocs-next-page (count)
   "Go forward COUNT pages in this document."
-  (interactive "p")
+  (interactive "p" devdocs-mode)
   (let-alist (car devdocs--stack)
     (let* ((pages (devdocs--index .doc 'pages))
            (dest (+ count (seq-position pages (devdocs--path-file .path)))))
@@ -423,23 +429,28 @@ Interactively, read a page name with completion."
 
 (defun devdocs-previous-page (count)
   "Go backward COUNT entries in this document."
-  (interactive "p")
+  (interactive "p" devdocs-mode)
   (devdocs-next-page (- count)))
+
+(defun devdocs--get-url (entry)
+  "Copy the URL of the current DevDocs page to the kill ring."
+  (let-alist entry
+    (url-encode-url
+     (format "%s/%s/%s"
+             devdocs-site-url
+             .doc.slug
+             (if .fragment
+                 (concat (devdocs--path-file .path) "#" .fragment)
+               .path)))))
 
 (defun devdocs-copy-url ()
   "Copy the URL of the current DevDocs page to the kill ring."
-  (interactive)
-  (let-alist (or (car devdocs--stack)
-                 (user-error "Not in a DevDocs buffer"))
-    (let ((url (url-encode-url
-                (format "%s/%s/%s"
-                        devdocs-site-url
-                        .doc.slug
-                        (if .fragment
-                            (concat (devdocs--path-file .path) "#" .fragment)
-                          .path)))))
-      (kill-new url)
-      (message "Copied %s" url))))
+  (interactive nil devdocs-mode)
+  (let ((url (devdocs--get-url
+              (or (car devdocs--stack)
+                  (user-error "Not in a DevDocs buffer")))))
+    (kill-new url)
+    (message "Copied %s" url)))
 
 (let ((map devdocs-mode-map))
   (define-key map [tab] #'forward-button)
@@ -500,12 +511,9 @@ Interactively, read a page name with completion."
   (let-alist (or (car devdocs--stack)
                  (user-error "Not in a DevDocs buffer"))
     `((defaults ,(concat .doc.slug "/" .path))
-      (devdocs-doc . ,.doc)
+      (devdocs-doc . ,.doc.slug)
       (devdocs-path . ,.path)
-      (filename . ,(format-mode-line devdocs-header-line
-                                     nil nil
-                                     (current-buffer)))
-      (buf . "*devdocs*")
+      (location . ,(devdocs--get-url (car devdocs--stack)))
       (handler . devdocs--bookmark-handler))))
 
 ;;; HTML rendering
@@ -591,8 +599,8 @@ fragment part of ENTRY.path."
                          (dom-attr dom 'data-language)))
               (mode (or (cdr (assoc lang '(("cpp" . c++-mode)
                                            ("shell" . sh-mode))))
-                        (intern (concat lang "-mode"))))
-              (buffer (and (fboundp mode) (current-buffer))))
+                        (intern-soft (concat lang "-mode"))))
+              (_ (fboundp mode)))
         (insert
          (with-temp-buffer
            (shr-tag-pre dom)
@@ -713,16 +721,6 @@ If INITIAL-INPUT is not nil, insert it into the minibuffer."
   (interactive (list (devdocs--read-document "Peruse documentation: ")))
   (pop-to-buffer (devdocs-goto-page doc 0)))
 
-;; Don't show devdocs-mode specific commands in M-x
-(dolist (sym '(devdocs-goto-target devdocs-go-back devdocs-go-forward
-               devdocs-next-entry devdocs-previous-entry devdocs-goto-page
-               devdocs-first-page devdocs-last-page devdocs-next-page
-               devdocs-previous-page devdocs-copy-url))
-  (put sym 'completion-predicate (lambda (_ buffer)
-                                   (provided-mode-derived-p
-                                    (buffer-local-value 'major-mode buffer)
-                                    'devdocs-mode))))
-
 ;;; Formatting workarounds
 
 (defun devdocs--add-default-rendering-function (doc tag function)
@@ -748,6 +746,31 @@ If INITIAL-INPUT is not nil, insert it into the minibuffer."
      (shr-insert ": "))
    (shr-tag-span dom)))
 
+;;; URL handler
+
+;;;###autoload
+(defun devdocs--browse-url (url &rest args)
+  "Open a DevDocs URL inside Emacs, if possible.
+This requires the relevant document to be already installed.
+Otherwise, fall back to `browse-url-browser-function'."
+  (if-let* ((rest (string-remove-prefix devdocs-site-url url))
+            (_ (string-match (rx "/" (group (* (not ?/)) )
+                                 "/" (group (* nonl) ))
+                             rest))
+            (slug (match-string 1 rest))
+            (path (match-string 2 rest))
+            (doc (ignore-errors (devdocs--doc-metadata slug))))
+      (pop-to-buffer (devdocs-goto-page doc path))
+    (apply browse-url-browser-function url args)))
+
+;;;###autoload
+(progn
+  (add-to-list 'browse-url-default-handlers
+               '(;(rx bos (eval devdocs-site-url) "/")
+                 "\\`https://devdocs\\.io/" . devdocs--browse-url))
+  (function-put 'devdocs--browse-url 'browse-url-browser-kind 'internal))
+
+
 ;;; Compatibility with the old devdocs package
 
 ;;;###autoload
@@ -755,8 +778,10 @@ If INITIAL-INPUT is not nil, insert it into the minibuffer."
   "Search for QUERY in the DevDocs website."
   (interactive (list (read-from-minibuffer
                       (format "Search %s: " devdocs-site-url)
-                      nil nil nil nil (thing-at-point 'symbol))))
+                      nil nil nil nil (thing-at-point 'symbol)))
+               ignore)
   (browse-url (format "%s/#q=%s" devdocs-site-url (url-hexify-string query))))
+(make-obsolete 'devdocs-search nil "0.8")
 
 (provide 'devdocs)
 ;;; devdocs.el ends here
