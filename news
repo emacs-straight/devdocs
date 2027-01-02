@@ -1,0 +1,8 @@
+Version 0.8
+- Open links to https://devdocs.io/ inside Emacs when possible.
+- Drop support for Emacs 27.
+- Make command `devdocs-search' obsolete.
+
+Version 0.7
+- Add math rendering via mathjax.el (optional dependency).
+- Add bookmark integration.
